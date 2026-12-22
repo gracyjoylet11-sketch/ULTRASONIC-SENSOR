@@ -1,0 +1,6 @@
+{
+  "name": "Smart Ultrasonic Distance Monitoring System",
+  "description": "Industrial IoT dashboard for monitoring real-time ESP32 HC-SR04 ultrasonic distance readings from ThingSpeak Channel 3626947.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
