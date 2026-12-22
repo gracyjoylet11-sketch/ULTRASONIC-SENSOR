@@ -35,7 +35,8 @@ export function CloudNoticeBanner({
                 : 'ThingSpeak Cloud Connection Issue'}
             </h2>
             <p className="max-w-3xl text-[13px] leading-relaxed text-[#78350F]">
-              {error.message}
+              {error.message ||
+                'Unable to retrieve live readings from the telemetry API endpoint.'}
             </p>
             <p className="text-[12px] text-[#92400E]">
               No simulated or fabricated sensor readings are displayed.

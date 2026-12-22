@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/thingspeak/export.csv",
+      "destination": "/api/thingspeak/export"
+    },
+    {
+      "source": "/((?!api/).*)",
+      "destination": "/index.html"
+    }
+  ]
+}

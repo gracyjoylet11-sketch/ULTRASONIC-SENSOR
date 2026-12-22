@@ -91,32 +91,70 @@ export function useThingSpeakData(): ThingSpeakHookState {
           headers: { Accept: 'application/json' },
         });
 
-        const payload = (await response.json()) as
-          | ThingSpeakSuccessResponse
-          | ThingSpeakErrorResponse;
+        const contentType = response.headers.get('content-type') || '';
+        if (!contentType.toLowerCase().includes('application/json')) {
+          const isNotFound = response.status === 404;
+          const fallbackError: ThingSpeakErrorResponse = {
+            ok: false,
+            errorCode: isNotFound ? 'NOT_FOUND' : 'NETWORK_ERROR',
+            upstreamStatus: response.status,
+            channelId: DEFAULT_CHANNEL_ID,
+            hasReadKeyConfigured,
+            message: isNotFound
+              ? 'The telemetry API endpoint (/api/thingspeak/feeds) was not found on this deployment. Redeploy with the api/ serverless functions and vercel.json included.'
+              : `Received an unexpected non-JSON response (HTTP ${response.status}) from the telemetry server.`,
+            fetchedAt: new Date().toISOString(),
+          };
+          if (!mountedRef.current) return;
+          setCloudConnected(false);
+          setDeviceStatus('offline');
+          setError(fallbackError);
+          setRetryCount(0);
+          return;
+        }
+
+        const payload = (await response.json()) as Partial<
+          ThingSpeakSuccessResponse | ThingSpeakErrorResponse
+        >;
 
         if (!mountedRef.current) return;
 
-        if (payload.ok) {
-          setChannelId(payload.channelId);
-          setChannel(payload.channel);
-          setFeeds(payload.feeds);
-          setDeviceStatus(payload.deviceStatus);
+        if (payload && payload.ok === true && Array.isArray((payload as ThingSpeakSuccessResponse).feeds)) {
+          const success = payload as ThingSpeakSuccessResponse;
+          setChannelId(success.channelId);
+          setChannel(success.channel);
+          setFeeds(success.feeds);
+          setDeviceStatus(success.deviceStatus);
           setCloudConnected(true);
-          setHasReadKeyConfigured(payload.hasReadKeyConfigured);
+          setHasReadKeyConfigured(success.hasReadKeyConfigured);
           setError(null);
           setRetryCount(0);
-          setLastSuccessfulUpdate(payload.fetchedAt);
+          setLastSuccessfulUpdate(success.fetchedAt);
         } else {
-          setChannelId(payload.channelId || DEFAULT_CHANNEL_ID);
-          setHasReadKeyConfigured(payload.hasReadKeyConfigured);
+          const errPayload = payload as Partial<ThingSpeakErrorResponse>;
+          const normalizedError: ThingSpeakErrorResponse = {
+            ok: false,
+            errorCode: errPayload.errorCode || (response.status === 404 ? 'NOT_FOUND' : 'NETWORK_ERROR'),
+            upstreamStatus: errPayload.upstreamStatus ?? response.status,
+            upstreamBody: errPayload.upstreamBody,
+            channelId: errPayload.channelId || DEFAULT_CHANNEL_ID,
+            hasReadKeyConfigured: Boolean(errPayload.hasReadKeyConfigured),
+            message:
+              errPayload.message ||
+              `Telemetry server returned an error (HTTP ${response.status}).`,
+            fetchedAt: errPayload.fetchedAt || new Date().toISOString(),
+          };
+
+          setChannelId(normalizedError.channelId);
+          setHasReadKeyConfigured(normalizedError.hasReadKeyConfigured);
           setCloudConnected(false);
           setDeviceStatus('offline');
-          setError(payload);
+          setError(normalizedError);
 
-          // Do not auto-retry quickly on private channel / auth denial; wait for next 15s cycle
+          // Do not auto-retry quickly on private channel / auth denial or missing endpoint
           if (
-            payload.errorCode !== 'CHANNEL_PRIVATE_OR_INVALID' &&
+            normalizedError.errorCode !== 'CHANNEL_PRIVATE_OR_INVALID' &&
+            normalizedError.errorCode !== 'NOT_FOUND' &&
             attempt < MAX_QUICK_RETRIES
           ) {
             const delayMs = 2000 * (attempt + 1);
